@@ -1,0 +1,242 @@
+package passafomelanches;
+
+import javax.swing.*;
+import javax.swing.border.EmptyBorder;
+import java.awt.*;
+import java.sql.*;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Random;
+
+public class SistemaGrafico extends JFrame {
+    private List<Produto> cardapio = new ArrayList<>();
+    private double saldoCaixa = 0.0;
+    private Usuario usuarioLogado;
+
+    // Cores Premium - Tema Dark
+    private final Color FUNDO = new Color(12, 12, 12);
+    private final Color SIDEBAR_COR = new Color(24, 24, 24);
+    private final Color LARANJA = new Color(255, 102, 0);
+
+    private DefaultListModel<String> modeloLista = new DefaultListModel<>();
+    private JList<String> listaKDS = new JList<>(modeloLista);
+    private JLabel lblCaixa = new JLabel("R$ 0,00");
+
+    public SistemaGrafico(Usuario user) {
+        this.usuarioLogado = user;
+        carregarCardapioDoBanco();
+        configurarInterface();
+        carregarPedidosAtivosDoBanco();
+    }
+
+    private void configurarInterface() {
+        setTitle("PASSAFOME PRO - Dashboard");
+        setSize(1150, 780);
+        setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        setLocationRelativeTo(null);
+        setLayout(new BorderLayout());
+
+        // --- MENU LATERAL ---
+        JPanel sidebar = new JPanel();
+        sidebar.setBackground(SIDEBAR_COR);
+        sidebar.setPreferredSize(new Dimension(250, 0));
+        sidebar.setLayout(new BoxLayout(sidebar, BoxLayout.Y_AXIS));
+        sidebar.setBorder(new EmptyBorder(40, 20, 40, 20));
+
+        JLabel logo = new JLabel("PASSAFOME");
+        logo.setForeground(LARANJA);
+        logo.setFont(new Font("Segoe UI Black", Font.BOLD, 26));
+        logo.setAlignmentX(Component.CENTER_ALIGNMENT);
+        sidebar.add(logo);
+        sidebar.add(Box.createVerticalStrut(60));
+
+        // Ícones Elegantes de Alta Compatibilidade
+        JButton btnVendas   = criarBotaoMenu("▶  VENDAS");
+        JButton btnCozinha  = criarBotaoMenu("✔  CONCLUIR ITEM");
+        JButton btnEstoque  = criarBotaoMenu("■  ESTOQUE");
+        JButton btnEquipe   = criarBotaoMenu("●  EQUIPE");
+        JButton btnSair     = criarBotaoMenu("×  SAIR");
+
+        if (!usuarioLogado.getPerfil().equalsIgnoreCase("Gerente")) btnEquipe.setEnabled(false);
+
+        sidebar.add(btnVendas);
+        sidebar.add(Box.createVerticalStrut(12));
+        sidebar.add(btnCozinha);
+        sidebar.add(Box.createVerticalStrut(12));
+        sidebar.add(btnEstoque);
+        sidebar.add(Box.createVerticalStrut(12));
+        sidebar.add(btnEquipe);
+        sidebar.add(Box.createVerticalGlue());
+        sidebar.add(btnSair);
+        add(sidebar, BorderLayout.WEST);
+
+        // --- PAINEL CENTRAL ---
+        JPanel centro = new JPanel(new BorderLayout(0, 25));
+        centro.setBackground(FUNDO);
+        centro.setBorder(new EmptyBorder(30, 30, 30, 30));
+
+        // Lançamento Superior
+        JPanel pnlTopo = new JPanel(new FlowLayout(FlowLayout.LEFT, 15, 10));
+        pnlTopo.setBackground(new Color(35, 35, 35));
+        JComboBox<String> cbProd = new JComboBox<>();
+        cardapio.forEach(p -> cbProd.addItem(p.getNome() + " - R$ " + p.getPreco()));
+        JTextField tfCli = new JTextField(15);
+        JButton btnLancar = new JButton("LANÇAR");
+        btnLancar.setBackground(LARANJA);
+        btnLancar.setForeground(Color.WHITE);
+
+        pnlTopo.add(new JLabel("<html><font color='white'>Item:</font></html>"));
+        pnlTopo.add(cbProd);
+        pnlTopo.add(new JLabel("<html><font color='white'>Cliente:</font></html>"));
+        pnlTopo.add(tfCli);
+        pnlTopo.add(btnLancar);
+        centro.add(pnlTopo, BorderLayout.NORTH);
+
+        // Lista KDS
+        listaKDS.setBackground(new Color(20, 20, 20));
+        listaKDS.setForeground(Color.WHITE);
+        listaKDS.setFont(new Font("Consolas", Font.BOLD, 16));
+        centro.add(new JScrollPane(listaKDS), BorderLayout.CENTER);
+        add(centro, BorderLayout.CENTER);
+
+        // Rodapé com Saldo
+        JPanel barra = new JPanel(new BorderLayout());
+        barra.setBackground(Color.BLACK);
+        barra.setPreferredSize(new Dimension(0, 50));
+        barra.setBorder(new EmptyBorder(0, 25, 0, 25));
+        lblCaixa.setForeground(new Color(0, 255, 120));
+        lblCaixa.setFont(new Font("Segoe UI", Font.BOLD, 22));
+        barra.add(lblCaixa, BorderLayout.EAST);
+        add(barra, BorderLayout.SOUTH);
+
+        // --- ATIVAÇÃO DOS BOTÕES COM PERSISTÊNCIA SQL ---
+        
+        btnLancar.addActionListener(e -> {
+            if (!tfCli.getText().trim().isEmpty() && cardapio.size() > 0) {
+                Produto pSelecionado = cardapio.get(cbProd.getSelectedIndex());
+                String nomeCliente = tfCli.getText().trim();
+
+                try (Connection conn = FabricadeConexao.getConexao()) {
+                    // 1. Cadastra o cliente transacionalmente
+                    String sqlCliente = "INSERT INTO cliente (nome) VALUES (?)";
+                    int idCliente = -1;
+                    try (PreparedStatement stmtC = conn.prepareStatement(sqlCliente, Statement.RETURN_GENERATED_KEYS)) {
+                        stmtC.setString(1, nomeCliente);
+                        stmtC.executeUpdate();
+                        try (ResultSet rs = stmtC.getGeneratedKeys()) {
+                            if (rs.next()) idCliente = rs.getInt(1);
+                        }
+                    }
+
+                    // 2. Vincula o pedido definitivo no banco
+                    String sqlPedido = "INSERT INTO pedido (cliente_id, produto_id) VALUES (?, ?)";
+                    try (PreparedStatement stmtP = conn.prepareStatement(sqlPedido)) {
+                        stmtP.setInt(1, idCliente);
+                        stmtP.setInt(2, pSelecionado.getId()); 
+                        stmtP.executeUpdate();
+                    }
+
+                    tfCli.setText("");
+                    carregarPedidosAtivosDoBanco();
+                } catch (SQLException ex) {
+                    JOptionPane.showMessageDialog(this, "Erro ao persistir venda: " + ex.getMessage());
+                }
+            }
+        });
+
+        btnCozinha.addActionListener(e -> {
+            String selecao = listaKDS.getSelectedValue();
+            if (selecao != null) { 
+                try {
+                    // Extrai o ID numérico contido após o caractere '#'
+                    String sub = selecao.substring(selecao.indexOf("#") + 1, selecao.indexOf(" "));
+                    int idPedido = Integer.parseInt(sub.trim());
+
+                    try (Connection conn = FabricadeConexao.getConexao();
+                         PreparedStatement stmt = conn.prepareStatement("DELETE FROM pedido WHERE id = ?")) {
+                        stmt.setInt(1, idPedido);
+                        stmt.executeUpdate();
+                        carregarPedidosAtivosDoBanco(); // Atualiza a tela após deletar
+                    }
+                } catch (NumberFormatException | SQLException ex) { 
+                    // Correção: Agora capturando as exceções específicas sugeridas pelo NetBeans
+                    JOptionPane.showMessageDialog(this, "Erro ao processar remoção no banco: " + ex.getMessage());
+                }
+            } else {
+                JOptionPane.showMessageDialog(this, "Selecione um pedido na lista para concluir!");
+            }
+        });
+
+        btnEquipe.addActionListener(e -> {
+            try (Connection conn = FabricadeConexao.getConexao();
+                 Statement stmt = conn.createStatement();
+                 ResultSet rs = stmt.executeQuery("SELECT login, perfil FROM usuario")) {
+                
+                StringBuilder sb = new StringBuilder("👥 QUADRO DE COLABORADORES (SQL):\n\n");
+                while (rs.next()) {
+                    sb.append("• ").append(rs.getString("login")).append(" [").append(rs.getString("perfil")).append("]\n");
+                }
+                JOptionPane.showMessageDialog(this, sb.toString(), "Módulo Equipe", JOptionPane.INFORMATION_MESSAGE);
+            } catch (SQLException ex) {
+                JOptionPane.showMessageDialog(this, "Erro ao consultar equipe: " + ex.getMessage());
+            }
+        });
+
+        btnEstoque.addActionListener(e -> {
+            JOptionPane.showMessageDialog(this, "📦 Módulo de Estoque integrado ao Banco de Dados.");
+        });
+
+        btnSair.addActionListener(e -> {
+            new SistemaLogin().setVisible(true);
+            this.dispose();
+        });
+    }
+
+    private void carregarCardapioDoBanco() {
+        cardapio.clear();
+        String sql = "SELECT * FROM produto";
+        try (Connection conn = FabricadeConexao.getConexao();
+             Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery(sql)) {
+            while (rs.next()) {
+                Produto p = new Produto(rs.getInt("id"), rs.getString("nome"), rs.getDouble("preco"), rs.getString("categoria"));
+                cardapio.add(p);
+            }
+        } catch (SQLException e) {
+            System.out.println("Falha ao carregar cardápio: " + e.getMessage());
+        }
+    }
+
+    private void carregarPedidosAtivosDoBanco() {
+        modeloLista.clear();
+        saldoCaixa = 0.0;
+        String sql = "SELECT p.id, c.nome AS cliente, prod.nome AS produto, prod.preco " +
+                     "FROM pedido p " +
+                     "INNER JOIN cliente c ON p.cliente_id = c.id " +
+                     "INNER JOIN produto prod ON p.produto_id = prod.id";
+
+        try (Connection conn = FabricadeConexao.getConexao();
+             Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery(sql)) {
+            while (rs.next()) {
+                modeloLista.addElement(" ORDER #" + rs.getInt("id") + " | " + rs.getString("produto") + " -> " + rs.getString("cliente").toUpperCase());
+                saldoCaixa += rs.getDouble("preco");
+            }
+            lblCaixa.setText("TOTAL CAIXA: R$ " + String.format("%.2f", saldoCaixa));
+        } catch (SQLException e) {
+            System.out.println("Falha ao atualizar KDS: " + e.getMessage());
+        }
+    }
+
+    private JButton criarBotaoMenu(String t) {
+        JButton b = new JButton(t);
+        b.setMaximumSize(new Dimension(220, 45));
+        b.setAlignmentX(Component.CENTER_ALIGNMENT);
+        b.setBackground(new Color(45, 45, 45));
+        b.setForeground(Color.WHITE);
+        b.setFocusPainted(false);
+        b.setBorderPainted(false);
+        b.setFont(new Font("Segoe UI Semibold", Font.PLAIN, 14));
+        return b;
+    }
+}

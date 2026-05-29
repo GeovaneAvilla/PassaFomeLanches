@@ -1,0 +1,45 @@
+package passafomelanches;
+
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Calendar;
+
+public class Produto {
+    private int id;
+    private String nome;
+    private double precoBase;
+    private String categoria;
+    private Map<Insumo, Integer> fichaTecnica;
+
+    public Produto(int id, String nome, double precoBase, String categoria) {
+        this.id = id;
+        this.nome = nome;
+        this.precoBase = precoBase;
+        this.categoria = categoria;
+        this.fichaTecnica = new HashMap<>();
+    }
+
+    public String getNome() { return nome; }
+
+    public double getPreco() {
+        Calendar agora = Calendar.getInstance();
+        int hora = agora.get(Calendar.HOUR_OF_DAY);
+        // Regra de Negócio: Happy Hour (18h-20h)
+        if (hora >= 18 && hora <= 20 && categoria.equalsIgnoreCase("Lanches")) {
+            return precoBase * 0.8;
+        }
+        return precoBase;
+    }
+
+    public void adicionarIngrediente(Insumo i, int qtd) { fichaTecnica.put(i, qtd); }
+
+    public void prepararProduto() {
+        for (Map.Entry<Insumo, Integer> item : fichaTecnica.entrySet()) {
+            item.getKey().reduzirEstoque(item.getValue());
+        }
+    }
+
+    int getId() {
+        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+    }
+}
